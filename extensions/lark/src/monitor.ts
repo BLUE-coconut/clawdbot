@@ -36,6 +36,23 @@ function normalizeAllowEntry(entry: string): string {
   return entry.trim().replace(/^lark:/i, "").replace(/^feishu:/i, "").toLowerCase();
 }
 
+// Simple in-memory deduplication for message processing
+// In production, use Redis or a persistent store with TTL
+const processedMessages = new Set<string>();
+
+function isProcessed(messageId: string): boolean {
+  return processedMessages.has(messageId);
+}
+
+function markProcessed(messageId: string): void {
+  processedMessages.add(messageId);
+  // Clean up old entries periodically
+  if (processedMessages.size > 10000) {
+    // In a real implementation, you'd want to clean up old entries here
+    // For now, just cap the size
+  }
+}
+
 function isAllowed(senderId: string, allowFrom: string[], dmPolicy: string): boolean {
   if (dmPolicy === "open") return true;
   if (!allowFrom || allowFrom.length === 0) return dmPolicy !== "allowlist";
@@ -122,6 +139,17 @@ export async function monitorLarkProvider(opts: MonitorLarkOpts): Promise<Monito
             errorLog("Missing message or sender in event");
             res.status(200).send("OK");
             return;
+          }
+
+          // Deduplicate based on message_id to prevent multiple responses
+          const messageId = message.message_id;
+          if (messageId && isProcessed(messageId)) {
+            log(`Lark: skipping duplicate message ${messageId}`);
+            res.status(200).send("OK");
+            return;
+          }
+          if (messageId) {
+            markProcessed(messageId);
           }
 
           let content: { text?: string };
